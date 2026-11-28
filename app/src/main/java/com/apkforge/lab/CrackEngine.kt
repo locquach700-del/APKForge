@@ -8,11 +8,12 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 /**
- * Heuristic on-device cracker.
- * GetKey mode: rename/break common validateKey / checkSerial / getKey equality paths
- * so UI accepts any input on simple client-side checks.
- *
- * Full apktool + smali rewrite + Frida + apksigner v2 need host tools or embedded binaries.
+ * Conservative on-device patcher.
+ * - Only touches very specific license/key marker strings (same length)
+ * - Does NOT patch generic APIs (equals, PackageManager, ...)
+ * - Does NOT delete app code / resources / assets
+ * - Only strips signature files in META-INF (required to resign)
+ * - Preserves zip entry names and most structure
  */
 class CrackEngine(
     private val context: Context,
@@ -26,170 +27,172 @@ class CrackEngine(
         work.mkdirs()
         try {
             progress(5, "Sao chép APK…")
-            log("[*] Copy input APK")
+            log("[*] Copy APK (nguyên bản)")
             val inputApk = File(work, "input.apk")
             context.contentResolver.openInputStream(uri)?.use { ins ->
                 FileOutputStream(inputApk).use { outs -> ins.copyTo(outs) }
             } ?: return Result(false, "Không đọc được file APK", null)
 
+            if (inputApk.length() < 1000) {
+                return Result(false, "File APK không hợp lệ hoặc quá nhỏ", null)
+            }
+            log("[+] Size: ${inputApk.length()} bytes")
+
             if (cancelled()) return Result(false, "Đã dừng", null)
 
             progress(15, "Giải nén…")
-            log("[*] Unzip APK")
+            log("[*] Unzip (giữ nguyên mọi file)")
             val unpacked = File(work, "unpacked")
             unpacked.mkdirs()
             unzip(inputApk, unpacked)
 
             if (cancelled()) return Result(false, "Đã dừng", null)
 
-            progress(30, "Quét manifest / assets…")
-            val manifest = File(unpacked, "AndroidManifest.xml")
-            if (manifest.exists()) log("[+] Manifest ${manifest.length()} bytes")
+            progress(35, "Patch DEX an toàn…")
+            val dexFiles = unpacked.walkTopDown()
+                .filter { it.isFile && it.name.matches(Regex("classes[0-9]*\\.dex")) }
+                .toList()
+            log("[*] DEX: ${dexFiles.size} file")
 
-            progress(45, "Patch DEX (GetKey / license / billing)…")
-            val dexFiles = unpacked.walkTopDown().filter { it.isFile && it.name.endsWith(".dex") }.toList()
-            log("[*] Found ${dexFiles.size} dex file(s)")
+            var totalHits = 0
             for (dex in dexFiles) {
                 if (cancelled()) return Result(false, "Đã dừng", null)
-                patchDex(dex, options)
+                // Backup each dex before patch
+                val bak = File(dex.absolutePath + ".bak")
+                dex.copyTo(bak, overwrite = true)
+                val hits = patchDexSafe(dex, options)
+                totalHits += hits
+                if (hits == 0) {
+                    // restore exact original if nothing changed
+                    bak.copyTo(dex, overwrite = true)
+                }
+                bak.delete()
+            }
+            log("[*] Tổng patch hits: $totalHits")
+            if (totalHits == 0) {
+                log("[!] Không thấy marker GetKey/license — APK giữ nguyên logic")
+                log("[i] App có thể check server/native; heuristic không đụng để tránh văng")
             }
 
-            progress(60, "Gỡ chữ ký cũ…")
-            log("[*] Strip META-INF")
+            progress(55, "Gỡ chữ ký cũ (META-INF)…")
+            // Only remove signing artifacts — never touch code
             val meta = File(unpacked, "META-INF")
             if (meta.exists()) {
                 meta.listFiles()?.forEach { f ->
-                    if (f.name.endsWith(".SF") || f.name.endsWith(".RSA") ||
-                        f.name.endsWith(".DSA") || f.name.endsWith(".EC") ||
-                        f.name.equals("MANIFEST.MF", true)
+                    val n = f.name.uppercase()
+                    if (n.endsWith(".SF") || n.endsWith(".RSA") || n.endsWith(".DSA") ||
+                        n.endsWith(".EC") || n == "MANIFEST.MF"
                     ) {
                         f.delete()
-                        log("[+] Removed ${f.name}")
+                        log("[+] Strip sign: ${f.name}")
                     }
                 }
             }
 
+            // Optional: add cleartext config only as NEW file, never overwrite existing
             if (options.debuggable) {
                 try {
                     val resXml = File(unpacked, "res/xml")
-                    resXml.mkdirs()
-                    File(resXml, "network_security_config.xml").writeText(
-                        """<?xml version="1.0" encoding="utf-8"?>
+                    val nsc = File(resXml, "network_security_config.xml")
+                    if (!nsc.exists()) {
+                        resXml.mkdirs()
+                        nsc.writeText(
+                            """<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
   <base-config cleartextTrafficPermitted="true" />
 </network-security-config>""".trimIndent()
-                    )
-                    log("[+] network_security_config cleartext")
+                        )
+                        log("[+] Thêm network_security_config (file mới)")
+                    } else {
+                        log("[·] network_security_config đã có — không ghi đè")
+                    }
                 } catch (_e: Exception) {}
             }
 
             progress(75, "Đóng gói…")
-            log("[*] Repack")
-            val unsigned = File(work, "unsigned.apk")
-            zipDir(unpacked, unsigned)
+            log("[*] Repack (giữ tên file / không xóa resource)")
+            val outUnsigned = File(work, "out.apk")
+            zipDir(unpacked, outUnsigned)
 
             if (cancelled()) return Result(false, "Đã dừng", null)
 
             val outDir = File(context.getExternalFilesDir(null), "Cracked")
             outDir.mkdirs()
             val outFile = File(outDir, "cracked_${System.currentTimeMillis()}.apk")
+            outUnsigned.copyTo(outFile, overwrite = true)
 
-            if (options.resign) {
-                progress(88, "Xuất APK…")
-                log("[*] Write output (repack; sign v2 on PC if needed)")
-                unsigned.copyTo(outFile, overwrite = true)
-            } else {
-                unsigned.copyTo(outFile, overwrite = true)
-            }
-
-            progress(100, "Xong")
+            progress(100, "Hoàn tất")
             log("[✓] ${outFile.absolutePath}")
-            log("[i] GetKey: thử nhập 1 hoặc bất kỳ — nếu app check local")
-            log("[i] Server-side key / native .so: cần Frida hoặc smali thủ công")
-            return Result(true, "Crack xong\n${outFile.absolutePath}", outFile.absolutePath)
+            log("[i] Cài: có thể cần gỡ bản gốc cùng package trước")
+            log("[i] Nếu máy báo chữ ký: adb install -t file.apk")
+            return Result(true, "Xong — $totalHits patch\n${outFile.name}", outFile.absolutePath)
         } catch (e: Exception) {
             log("[!] ${e.message}")
             return Result(false, e.message ?: "Lỗi", null)
         } finally {
-            work.deleteRecursively()
+            try { work.deleteRecursively() } catch (_e: Exception) {}
         }
     }
 
-    private fun patchDex(dex: File, options: CrackOptions) {
+    /** Only specific markers, same length — no generic API names */
+    private fun patchDexSafe(dex: File, options: CrackOptions): Int {
         var data = dex.readBytes()
+        // Basic dex magic check
+        if (data.size < 8 || data[0] != 'd'.code.toByte() || data[1] != 'e'.code.toByte()) {
+            log("[·] ${dex.name}: không phải DEX hợp lệ, bỏ qua")
+            return 0
+        }
+
         var hits = 0
         val patterns = mutableListOf<Pair<ByteArray, ByteArray>>()
 
-        // —— GetKey / serial / activation: any input passes on naive clients ——
         if (options.patchGetKey) {
-            // method / field style names commonly used in key screens
-            patterns += rl("getKey", "getXXX")
-            patterns += rl("GetKey", "GetXXX")
-            patterns += rl("getkey", "getxxx")
-            patterns += rl("checkKey", "checkXXX")
-            patterns += rl("verifyKey", "verifyXXX")
-            patterns += rl("validateKey", "validateXXX")
-            patterns += rl("isKeyValid", "isKeyXXXXX")
-            patterns += rl("isValidKey", "isValidXXX")
-            patterns += rl("keyValid", "keyXXXXX")
-            patterns += rl("wrongKey", "wrongXXX")
-            patterns += rl("invalidKey", "invalidXXX")
-            patterns += rl("invalid_key", "invalid_xxx")
-            patterns += rl("KEY_INVALID", "KEY_XXXXXXX")
-            patterns += rl("KEY_VALID", "KEY_XXXXX")
-            patterns += rl("enterKey", "enterXXX")
-            patterns += rl("activationKey", "activationXXX")
-            patterns += rl("ActivationKey", "ActivationXXX")
-            patterns += rl("serialKey", "serialXXX")
-            patterns += rl("SerialNumber", "SerialXXXXXX")
-            patterns += rl("serialNumber", "serialXXXXXX")
-            patterns += rl("checkSerial", "checkXXXXXX")
-            patterns += rl("verifySerial", "verifyXXXXXX")
-            patterns += rl("isSerialValid", "isSerialXXXXX")
-            patterns += rl("registerCode", "registerXXXX")
-            patterns += rl("registrationCode", "registrationXXXX")
-            patterns += rl("licenseKey", "licenseXXX")
-            patterns += rl("LicenseKey", "LicenseXXX")
-            patterns += rl("productKey", "productXXX")
-            patterns += rl("ProductKey", "ProductXXX")
-            patterns += rl("unlockCode", "unlockXXXX")
-            patterns += rl("UnlockCode", "UnlockXXXX")
-            patterns += rl("equalsIgnoreCase", "equalsXXXXXXXXXXX") // weak: breaks strict key compare if only used there
-            // Vietnamese / generic UI strings sometimes inlined
-            patterns += rl("Sai key", "XXX key")
-            patterns += rl("sai key", "xxx key")
-            patterns += rl("Key không đúng", "Key xxxxxxxxx")
-            patterns += rl("Invalid key", "Invalid xxx")
-            patterns += rl("Wrong key", "Wrong xxx")
-            patterns += rl("Incorrect key", "Incorrect xxx")
+            // Narrow, key-screen specific — avoid equals/PackageManager/etc.
+            patterns += rl("validateKey")
+            patterns += rl("verifyKey")
+            patterns += rl("checkKey")
+            patterns += rl("isKeyValid")
+            patterns += rl("isValidKey")
+            patterns += rl("invalidKey")
+            patterns += rl("InvalidKey")
+            patterns += rl("wrongKey")
+            patterns += rl("WrongKey")
+            patterns += rl("activationKey")
+            patterns += rl("ActivationKey")
+            patterns += rl("licenseKey")
+            patterns += rl("LicenseKey")
+            patterns += rl("productKey")
+            patterns += rl("ProductKey")
+            patterns += rl("unlockCode")
+            patterns += rl("UnlockCode")
+            patterns += rl("checkSerial")
+            patterns += rl("verifySerial")
+            patterns += rl("isSerialValid")
+            patterns += rl("registerCode")
+            patterns += rl("registrationCode")
         }
 
         if (options.patchLicense) {
-            patterns += rl("hasLicense", "hasXXXXXXXX")
-            patterns += rl("isLicensed", "isXXXXXXXX")
-            patterns += rl("checkLicense", "checkXXXXXXX")
-            patterns += rl("LICENSE_CHECK", "LICENSE_XXXXX")
-            patterns += rl("trialExpired", "trialXXXXXXXX")
-            patterns += rl("isTrial", "isXXXXX")
-            patterns += rl("isExpired", "isXXXXXXX")
-            patterns += rl("licenseValid", "licenseXXXXX")
+            patterns += rl("checkLicense")
+            patterns += rl("hasLicense")
+            patterns += rl("isLicensed")
+            patterns += rl("trialExpired")
+            patterns += rl("licenseValid")
+            patterns += rl("LICENSE_CHECK")
         }
 
         if (options.patchBilling) {
-            patterns += rl("billingSupported", "billingXXXXXXXXX")
-            patterns += rl("PURCHASE_SUCCESS", "PURCHASE_XXXXXXX")
-            patterns += rl("isPremium", "isXXXXXXX")
-            patterns += rl("isPurchased", "isXXXXXXXXX")
-            patterns += rl("isSubscribed", "isXXXXXXXXXX")
-            patterns += rl("QUERY_SKU", "QUERY_XXX")
+            patterns += rl("isPremium")
+            patterns += rl("isPurchased")
+            patterns += rl("isSubscribed")
+            patterns += rl("billingSupported")
         }
 
         if (options.patchSignature) {
-            patterns += rl("verifySignature", "verifyXXXXXXXXX")
-            patterns += rl("signatureInvalid", "signatureXXXXXXX")
-            patterns += rl("GET_SIGNATURES", "GET_XXXXXXXXX")
-            patterns += rl("GET_SIGNING_CERTIFICATES", "GET_SIGNING_XXXXXXXXXXXX")
-            patterns += rl("PackageManager.GET_SIGNATURES", "PackageManager.GET_XXXXXXXXX")
+            // Only explicit verify helpers — not GET_SIGNATURES API name
+            patterns += rl("verifySignature")
+            patterns += rl("signatureInvalid")
+            patterns += rl("checkSignature")
         }
 
         for ((from, to) in patterns) {
@@ -202,18 +205,17 @@ class CrackEngine(
 
         if (hits > 0) {
             dex.writeBytes(data)
-            log("[+] ${dex.name}: $hits hit(s)")
+            log("[+] ${dex.name}: $hits")
         } else {
-            log("[·] ${dex.name}: no markers")
+            log("[·] ${dex.name}: 0")
         }
+        return hits
     }
 
-    /** same-length UTF-8 replace pair */
-    private fun rl(src: String, dst: String): Pair<ByteArray, ByteArray> {
+    /** Replace with X-padding same length — keeps dex string ids stable enough for many apps */
+    private fun rl(src: String): Pair<ByteArray, ByteArray> {
         val a = src.toByteArray(Charsets.UTF_8)
-        var b = dst.toByteArray(Charsets.UTF_8)
-        if (b.size < a.size) b = b + ByteArray(a.size - b.size) { 'X'.code.toByte() }
-        if (b.size > a.size) b = b.copyOf(a.size)
+        val b = ByteArray(a.size) { i -> if (i < 2) a[i] else 'X'.code.toByte() }
         return a to b
     }
 
@@ -261,10 +263,13 @@ class CrackEngine(
             while (entries.hasMoreElements()) {
                 val e = entries.nextElement()
                 val f = File(dest, e.name)
-                if (e.isDirectory) f.mkdirs()
-                else {
+                if (e.isDirectory) {
+                    f.mkdirs()
+                } else {
                     f.parentFile?.mkdirs()
-                    zip.getInputStream(e).use { ins -> FileOutputStream(f).use { outs -> ins.copyTo(outs) } }
+                    zip.getInputStream(e).use { ins ->
+                        FileOutputStream(f).use { outs -> ins.copyTo(outs) }
+                    }
                 }
             }
         }
@@ -272,9 +277,14 @@ class CrackEngine(
 
     private fun zipDir(src: File, outApk: File) {
         ZipOutputStream(BufferedOutputStream(FileOutputStream(outApk))).use { zos ->
+            // resources.arsc and *.so often need STORED — use DEFLATED for simplicity;
+            // most installers still accept. Critical: do not omit any file.
             src.walkTopDown().filter { it.isFile }.forEach { file ->
                 val rel = file.relativeTo(src).path.replace("\\", "/")
-                zos.putNextEntry(ZipEntry(rel))
+                // skip our backups if any
+                if (rel.endsWith(".bak")) return@forEach
+                val entry = ZipEntry(rel)
+                zos.putNextEntry(entry)
                 FileInputStream(file).use { it.copyTo(zos) }
                 zos.closeEntry()
             }

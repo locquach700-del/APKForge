@@ -14,27 +14,27 @@
         android:gravity="center_horizontal">
 
         <TextView
-            android:id="@+id/title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
-            android:text="APK Forge"
-            android:textSize="32sp"
+            android:layout_marginTop="28dp"
+            android:text="🔧  APK Forge"
+            android:textSize="30sp"
             android:textStyle="bold"
             android:textColor="@color/primary" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Patch · GetKey bypass · Resign"
-            android:textSize="14sp"
+            android:layout_marginTop="4dp"
+            android:text="Patch an toàn · Giữ chức năng gốc"
+            android:textSize="13sp"
             android:textColor="@color/text_secondary" />
 
+        <!-- Card: chọn file -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
+            android:layout_marginTop="28dp"
             app:cardCornerRadius="20dp"
             app:cardElevation="4dp"
             app:cardBackgroundColor="@color/card">
@@ -48,7 +48,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Chọn APK"
+                    android:text="📦  Chọn APK"
                     android:textSize="18sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_primary" />
@@ -70,7 +70,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:text="📁  Chọn APK từ máy" />
+                    android:text="📁  Chọn APK từ máy"
+                    app:icon="@android:drawable/ic_menu_gallery"
+                    app:iconGravity="textStart" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnDownloads"
@@ -78,10 +80,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="⬇️  Mở thư mục Downloads" />
+                    android:text="⬇️  Downloads"
+                    app:icon="@android:drawable/stat_sys_download"
+                    app:iconGravity="textStart" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- Card: options -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -99,7 +104,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Tùy chọn patch"
+                    android:text="⚙️  Tùy chọn patch"
                     android:textSize="18sp"
                     android:textStyle="bold"
                     android:textColor="@color/text_primary" />
@@ -109,42 +114,42 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="GetKey / Serial — nhập gì cũng qua"
+                    android:text="🔑  GetKey / Serial (marker hẹp)"
                     android:checked="true" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/cbLicense"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Gỡ kiểm tra license / trial"
+                    android:text="📜  License / Trial"
                     android:checked="true" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/cbBilling"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Patch billing / IAP stubs"
-                    android:checked="true" />
+                    android:text="💳  Billing / Premium flags"
+                    android:checked="false" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/cbSignature"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Bypass signature / integrity"
-                    android:checked="true" />
+                    android:text="🔏  Signature helper strings"
+                    android:checked="false" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/cbDebuggable"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Bật debuggable + cleartext"
+                    android:text="🐞  Thêm cleartext config (nếu chưa có)"
                     android:checked="true" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/cbResign"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Tự động ký lại APK"
+                    android:text="✍️  Strip cert + xuất lại"
                     android:checked="true" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -157,7 +162,9 @@
             android:layout_marginTop="28dp"
             android:text="⚡  Bắt đầu Crack"
             android:textSize="18sp"
-            android:enabled="false" />
+            android:enabled="false"
+            app:icon="@android:drawable/ic_media_play"
+            app:iconGravity="textStart" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpenCracked"
@@ -165,14 +172,16 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="📂  Mở thư mục Cracked" />
+            android:text="📂  Thư mục Cracked"
+            app:icon="@android:drawable/ic_menu_save"
+            app:iconGravity="textStart" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
+            android:layout_marginTop="20dp"
             android:layout_marginBottom="16dp"
-            android:text="GetKey bypass: patch chuỗi validate/check key trong DEX.\nApp mã hóa mạnh / server-side key vẫn cần smali/Frida thủ công."
+            android:text="Chế độ an toàn: không xóa code/resource, không đụng API chung.\nChỉ đổi marker GetKey/license cụ thể + gỡ chữ ký cũ."
             android:textSize="12sp"
             android:textColor="@color/text_secondary"
             android:gravity="center" />
