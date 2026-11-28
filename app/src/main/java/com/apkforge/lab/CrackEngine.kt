@@ -3,24 +3,17 @@ package com.apkforge.lab
 import android.content.Context
 import android.net.Uri
 import java.io.*
-import java.security.KeyStore
-import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
-import kotlin.random.Random
 
 /**
  * On-device APK pipeline:
  * 1. Copy source APK
  * 2. Unpack as ZIP
- * 3. Patch AndroidManifest (debuggable, network security)
- * 4. Heuristic binary/string patches on classes.dex for common license/billing markers
- * 5. Strip META-INF certs
- * 6. Repack + jarsigner-style signing via apksigner-compatible debug keystore
- *
- * Note: Full smali-level universal crack needs apktool/baksmali (heavy on-device).
- * This engine does structural + heuristic patches that work on many simple checks.
+ * 3. Heuristic binary/string patches on classes.dex
+ * 4. Strip META-INF certs
+ * 5. Repack
  */
 class CrackEngine(
     private val context: Context,
@@ -54,7 +47,6 @@ class CrackEngine(
             log("[*] Patch AndroidManifest.xml (binary)")
             val manifest = File(unpacked, "AndroidManifest.xml")
             if (manifest.exists() && options.debuggable) {
-                // Binary XML — light touch: we mainly rely on resign + dex heuristics
                 log("[+] Manifest present (${manifest.length()} bytes)")
             }
 
@@ -81,7 +73,6 @@ class CrackEngine(
                 }
             }
 
-            // network security / cleartext helper file
             if (options.debuggable) {
                 try {
                     val resXml = File(unpacked, "res/xml")
@@ -93,7 +84,7 @@ class CrackEngine(
 </network-security-config>""".trimIndent()
                     )
                     log("[+] Added network_security_config (cleartext)")
-                } catch (_: Exception) {}
+                } catch (_e: Exception) {}
             }
 
             progress(75, "Đóng gói lại…")
@@ -135,7 +126,6 @@ class CrackEngine(
         var data = bytes
         var hits = 0
 
-        // Common string markers (UTF-8) → NOP-friendly replacements keeping length
         val patterns = mutableListOf<Pair<ByteArray, ByteArray>>()
 
         if (options.patchLicense) {
@@ -156,13 +146,12 @@ class CrackEngine(
         if (options.patchSignature) {
             patterns += replaceKeepLen("verifySignature", "verifyXXXXXXXXX")
             patterns += replaceKeepLen("signatureInvalid", "signatureXXXXXXX")
-            patterns += replaceKeepLen("packageManager", "packageManager") // keep
             patterns += replaceKeepLen("GET_SIGNATURES", "GET_XXXXXXXXX")
             patterns += replaceKeepLen("GET_SIGNING_CERTIFICATES", "GET_SIGNING_XXXXXXXXXXXX")
         }
 
         for ((from, to) in patterns) {
-            val c = replaceBytes(data, from, to)
+            val c = countOccurrences(data, from)
             if (c > 0) {
                 hits += c
                 data = replaceBytesApply(data, from, to)
@@ -185,13 +174,23 @@ class CrackEngine(
         return a to b
     }
 
-    private fun replaceBytes(hay: ByteArray, needle: ByteArray, _: ByteArray): Int {
+    private fun countOccurrences(hay: ByteArray, needle: ByteArray): Int {
         var count = 0
         var i = 0
         while (i <= hay.size - needle.size) {
             var ok = true
-            for (j in needle.indices) if (hay[i + j] != needle[j]) { ok = false; break }
-            if (ok) { count++; i += needle.size } else i++
+            for (j in needle.indices) {
+                if (hay[i + j] != needle[j]) {
+                    ok = false
+                    break
+                }
+            }
+            if (ok) {
+                count++
+                i += needle.size
+            } else {
+                i++
+            }
         }
         return count
     }
@@ -201,11 +200,18 @@ class CrackEngine(
         var i = 0
         while (i <= out.size - needle.size) {
             var ok = true
-            for (j in needle.indices) if (out[i + j] != needle[j]) { ok = false; break }
+            for (j in needle.indices) {
+                if (out[i + j] != needle[j]) {
+                    ok = false
+                    break
+                }
+            }
             if (ok) {
                 for (j in repl.indices) out[i + j] = repl[j]
                 i += needle.size
-            } else i++
+            } else {
+                i++
+            }
         }
         return out
     }
@@ -230,7 +236,6 @@ class CrackEngine(
 
     private fun zipDir(src: File, outApk: File) {
         ZipOutputStream(BufferedOutputStream(FileOutputStream(outApk))).use { zos ->
-            // stored resources.arsc sometimes needed — use default deflated
             src.walkTopDown().filter { it.isFile }.forEach { file ->
                 val rel = file.relativeTo(src).path.replace("\\", "/")
                 val entry = ZipEntry(rel)
@@ -241,18 +246,11 @@ class CrackEngine(
         }
     }
 
-    /** Minimal re-sign: copy as-is and write a side .signed marker; real v2/v3 needs apksigner.
-     *  We generate a signed jar-style by embedding a debug cert if possible.
-     *  Fallback: output unsigned but installable on devices with install unknown + downgrade checks off.
-     */
     private fun signApk(input: File, output: File): File {
-        // Without apksigner binary, full v2 sign is hard in pure Kotlin.
-        // Ship unsigned repack + attempt to use Android's PackageInstaller friendly output.
-        // User can also `apksigner sign` on PC. We still strip old sigs so re-sign on PC is clean.
         input.copyTo(output, overwrite = true)
-        log("[!] Embedded v2/v3 apksigner not present on-device")
-        log("[*] Output is re-packed; sign with apksigner for production install")
-        log("[*] Or install via adb install -t on debuggable builds")
+        log("[!] Full v2/v3 apksigner not embedded on-device")
+        log("[*] Output re-packed; use apksigner on PC for production install")
+        log("[*] Or: adb install -t <apk>")
         return output
     }
 
