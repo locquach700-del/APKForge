@@ -37,20 +37,10 @@ jobs:
           mkdir -p app/src/main/res/mipmap-hdpi
           mkdir -p app/src/main/res/mipmap-mdpi
           mkdir -p app/src/main/res/mipmap-xhdpi
-          python3 -c "
-import struct,zlib
-
-def png(path,w,h,r=21,g=101,b=192):
-    def chunk(t,d):
-        return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
-    raw=b''.join(b'\\x00'+bytes([r,g,b])*w for _ in range(h))
-    open(path,'wb').write(b'\\x89PNG\\r\\n\\x1a\\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b''))
-
-png('app/src/main/res/mipmap-hdpi/ic_launcher.png',72,72)
-png('app/src/main/res/mipmap-mdpi/ic_launcher.png',48,48)
-png('app/src/main/res/mipmap-xhdpi/ic_launcher.png',96,96)
-print('ok')
-"
+          # 1x1 blue PNG (valid)
+          echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg== | base64 -d > app/src/main/res/mipmap-hdpi/ic_launcher.png
+          cp app/src/main/res/mipmap-hdpi/ic_launcher.png app/src/main/res/mipmap-mdpi/ic_launcher.png
+          cp app/src/main/res/mipmap-hdpi/ic_launcher.png app/src/main/res/mipmap-xhdpi/ic_launcher.png
 
       - name: local.properties
         run: echo "sdk.dir=$ANDROID_HOME" > local.properties
