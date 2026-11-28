@@ -18,18 +18,18 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
-import com.google.android.material.card.MaterialCardView
 import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
     private var selectedUri: Uri? = null
-    private var selectedPath: String? = null
 
     private val pickApk = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             selectedUri = uri
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_e: Exception) {}
             val name = uri.lastPathSegment ?: "selected.apk"
             findViewById<android.widget.TextView>(R.id.tvSelected).text = name
             findViewById<MaterialButton>(R.id.btnStart).isEnabled = true
@@ -40,7 +40,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-
         requestStorage()
 
         findViewById<MaterialButton>(R.id.btnPick).setOnClickListener {
@@ -49,11 +48,13 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<MaterialButton>(R.id.btnDownloads).setOnClickListener {
             try {
-                val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val intent = Intent(Intent.ACTION_VIEW)
-                intent.setDataAndType(Uri.fromFile(downloads), "resource/folder")
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_GET_CONTENT).setType("application/vnd.android.package-archive"), "Chọn APK"))
-            } catch (_: Exception) {
+                startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_GET_CONTENT).setType("application/vnd.android.package-archive"),
+                        "Chọn APK"
+                    )
+                )
+            } catch (_e: Exception) {
                 pickApk.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
             }
         }
@@ -65,6 +66,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val opts = CrackOptions(
+                patchGetKey = findViewById<MaterialCheckBox>(R.id.cbGetKey).isChecked,
                 patchLicense = findViewById<MaterialCheckBox>(R.id.cbLicense).isChecked,
                 patchBilling = findViewById<MaterialCheckBox>(R.id.cbBilling).isChecked,
                 patchSignature = findViewById<MaterialCheckBox>(R.id.cbSignature).isChecked,
@@ -83,7 +85,6 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Thư mục: ${dir.absolutePath}", Toast.LENGTH_LONG).show()
         }
 
-        // entrance animation
         listOf(R.id.btnPick, R.id.btnDownloads, R.id.btnStart).forEachIndexed { idx, id ->
             val v = findViewById<View>(id)
             v.alpha = 0f
@@ -106,17 +107,18 @@ class MainActivity : AppCompatActivity() {
                     i.data = Uri.parse("package:$packageName")
                     startActivity(i)
                 }
-            } else {
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED
-                ) {
-                    ActivityCompat.requestPermissions(
-                        this,
-                        arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE),
-                        1
-                    )
-                }
+            } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    ),
+                    1
+                )
             }
-        } catch (_: Exception) {}
+        } catch (_e: Exception) {}
     }
 }

@@ -27,7 +27,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Patch · Resign · Export"
+            android:text="Patch · GetKey bypass · Resign"
             android:textSize="14sp"
             android:textColor="@color/text_secondary" />
 
@@ -105,10 +105,17 @@
                     android:textColor="@color/text_primary" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
-                    android:id="@+id/cbLicense"
+                    android:id="@+id/cbGetKey"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
+                    android:text="GetKey / Serial — nhập gì cũng qua"
+                    android:checked="true" />
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/cbLicense"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
                     android:text="Gỡ kiểm tra license / trial"
                     android:checked="true" />
 
@@ -123,7 +130,7 @@
                     android:id="@+id/cbSignature"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Bypass signature / integrity check"
+                    android:text="Bypass signature / integrity"
                     android:checked="true" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
@@ -137,7 +144,7 @@
                     android:id="@+id/cbResign"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Tự động ký lại APK (debug key)"
+                    android:text="Tự động ký lại APK"
                     android:checked="true" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -165,7 +172,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
             android:layout_marginBottom="16dp"
-            android:text="APK đã crack lưu tại: Android/data/.../files/Cracked\nhoặc Documents/APKForge/Cracked"
+            android:text="GetKey bypass: patch chuỗi validate/check key trong DEX.\nApp mã hóa mạnh / server-side key vẫn cần smali/Frida thủ công."
             android:textSize="12sp"
             android:textColor="@color/text_secondary"
             android:gravity="center" />
